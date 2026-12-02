@@ -49,7 +49,7 @@ open class DefaultConnection(
         private const val DOM_EVENT_PREFIX = "DOM."
     }
 
-    private val logger = KtorSimpleLogger("Connection")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.connection.DefaultConnection")
 
     // Recreated on every (re)connect. A dropped socket can keep reporting a stale `isActive` for a
     // short window, so once the receive loop has observed a disconnect we throw the whole transport

@@ -23,7 +23,7 @@ open class DefaultElement(
     tree: DOM.Node? = null,
 ) : Element {
 
-    private val logger = KtorSimpleLogger("Element")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.dom.DefaultElement")
 
     private val binding = ElementBinding(node, tree)
 

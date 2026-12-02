@@ -41,7 +41,7 @@ open class DefaultBrowser(
     override val config: Config = config.copy()
 
     /** Internal so tests can observe what is logged, such as a profile left on disk. */
-    internal var logger: Logger = KtorSimpleLogger("Browser")
+    internal var logger: Logger = KtorSimpleLogger("dev.kdriver.core.browser.DefaultBrowser")
     private val updateTargetInfoMutex = Mutex()
 
     private var process: Process? = null
