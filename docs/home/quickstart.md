@@ -189,6 +189,31 @@ The browser advertises its own, internal, address in `webSocketDebuggerUrl`; whe
 set, kdriver keeps only the path of that URL and connects to it on `browserUrl`. Without
 `browserUrl`, `host` and `port` keep working as before.
 
+## WebSocket client
+
+Every tab, and the browser itself, talks to the browser over a WebSocket connection of its own. By
+default these connections are opened with one HTTP client shared by the whole process, created on
+first use and never closed, so a browser with many tabs (or many browsers) costs a single engine. To
+use your own client instead (a proxy, timeouts, TLS settings…), set `webSocketClient`; it must have
+the Ktor `WebSockets` plugin installed, and kdriver never closes it:
+
+```kotlin
+val client = HttpClient(CIO) {
+    install(WebSockets)
+    // CIO caps connections per host and port at 100 by default, and each tab holds one: lift the cap.
+    engine {
+        maxConnectionsCount = Int.MAX_VALUE
+        endpoint.maxConnectionsPerRoute = Int.MAX_VALUE
+    }
+}
+val browser = createBrowser(this) {
+    webSocketClient = client
+}
+// ...
+browser.stop()
+client.close()
+```
+
 ## How lookups work
 
 `select`, `selectAll`, `querySelector` and `querySelectorAll` (without a node) let the page run the

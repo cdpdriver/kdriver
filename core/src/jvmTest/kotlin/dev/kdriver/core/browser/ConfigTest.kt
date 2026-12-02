@@ -1,11 +1,14 @@
 package dev.kdriver.core.browser
 
+import io.ktor.client.*
+import io.ktor.client.engine.cio.*
 import kotlinx.io.files.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ConfigTest {
@@ -25,6 +28,36 @@ class ConfigTest {
         assertFalse(original.browserArgs.contains("--copy-only"))
         assertNull(original.host)
         assertNull(original.port)
+    }
+
+    @Test
+    fun testCopyKeepsTheWebSocketClient() {
+        val client = HttpClient(CIO)
+        try {
+            val original = Config(browserExecutablePath = Path("/usr/bin/chromium"))
+            assertNull(original.copy().webSocketClient)
+
+            original.webSocketClient = client
+
+            assertSame(client, original.copy().webSocketClient)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun testBuilderSetsTheWebSocketClient() {
+        val client = HttpClient(CIO)
+        try {
+            assertNull(config { browserExecutablePath = Path("/usr/bin/chromium") }.webSocketClient)
+            val built = config {
+                browserExecutablePath = Path("/usr/bin/chromium")
+                webSocketClient = client
+            }
+            assertSame(client, built.webSocketClient)
+        } finally {
+            client.close()
+        }
     }
 
     @Test
