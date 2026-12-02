@@ -56,7 +56,7 @@ open class DefaultTab(
     owner: Browser? = null,
 ) : DefaultConnection(websocketUrl, messageListeningScope, targetInfo, owner), Tab {
 
-    private val logger = KtorSimpleLogger("Tab")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.tab.DefaultTab")
 
     // Track last mouse position for natural trajectories (P2 - Anti-detection)
     // Each tab maintains its own mouse position to prevent concurrent operations from interfering
