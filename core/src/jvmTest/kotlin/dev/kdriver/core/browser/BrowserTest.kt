@@ -4,7 +4,9 @@ import dev.kdriver.cdp.domain.Network
 import dev.kdriver.core.sampleFile
 import dev.kdriver.core.tab.ReadyState
 import dev.kdriver.core.tab.evaluate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.files.Path
 import kotlin.io.path.deleteIfExists
 import kotlin.test.Test
@@ -132,11 +134,20 @@ class BrowserTest {
         val browser = createBrowser(this, headless = true, sandbox = false)
         val tab = browser.get("https://www.browserscan.net/bot-detection")
         tab.waitForReadyState(ReadyState.COMPLETE)
-        tab.wait(2000)
-        val element = tab.findElementByText("Test Results:")
-        assertNotNull(element)
-        assertNotNull(element.parent)
-        assertEquals("Normal", element.parent!!.children.last().text)
+        // The page shows its verdict once its checks are done, some time after it has loaded: until then the place of
+        // the verdict is empty. Read it once it shows, rather than after a fixed wait, which a slow runner outlasts.
+        val verdict = withTimeout(30_000) {
+            var shown = ""
+            while (shown.isEmpty()) {
+                val element = tab.findElementByText("Test Results:")
+                assertNotNull(element)
+                assertNotNull(element.parent)
+                shown = element.parent!!.children.last().text
+                if (shown.isEmpty()) delay(250)
+            }
+            shown
+        }
+        assertEquals("Normal", verdict)
         browser.stop()
     }
 
