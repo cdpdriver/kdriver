@@ -51,7 +51,7 @@ class Config(
     val connectionHeaders: Map<String, String> = emptyMap(),
 ) {
 
-    private val logger = KtorSimpleLogger("Config")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.browser.Config")
 
     private var _userDataDir: Path? = null
     private var _customDataDir: Boolean = false

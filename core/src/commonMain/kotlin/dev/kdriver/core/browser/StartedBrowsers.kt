@@ -25,7 +25,7 @@ import kotlinx.coroutines.sync.withLock
  */
 internal object StartedBrowsers {
 
-    private val logger = KtorSimpleLogger("StartedBrowsers")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.browser.StartedBrowsers")
     private val mutex = Mutex()
     private val browsers = LinkedHashSet<Browser>()
     private var hookInstalled = false

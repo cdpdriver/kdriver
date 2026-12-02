@@ -23,7 +23,7 @@ open class DefaultElement(
     tree: DOM.Node? = null,
 ) : Element {
 
-    private val logger = KtorSimpleLogger("Element")
+    private val logger = KtorSimpleLogger("dev.kdriver.core.dom.DefaultElement")
 
     private val binding = ElementBinding(node, tree)
 
@@ -541,10 +541,17 @@ open class DefaultElement(
         // then fires, React sees el.value === trackerValue and concludes nothing changed,
         // so onChange is never called. The native prototype setter bypasses the tracker,
         // so the subsequent input event correctly triggers React's onChange.
+        // The setter is looked up along the element's own prototype chain, so it matches the
+        // element's type (HTMLInputElement, HTMLTextAreaElement, ...) and avoids the
+        // "Illegal invocation" brand check failure of a hardcoded prototype.
         apply<Unit>(
             """
             (el) => {
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+                let desc = null;
+                for (let p = Object.getPrototypeOf(el); p && !desc; p = Object.getPrototypeOf(p)) {
+                    desc = Object.getOwnPropertyDescriptor(p, 'value');
+                }
+                if (desc && desc.set) desc.set.call(el, ''); else el.value = '';
                 el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true }));
             }
             """.trimIndent()
