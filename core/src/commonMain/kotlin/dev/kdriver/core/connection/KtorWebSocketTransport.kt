@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 class KtorWebSocketTransport(
     private val websocketUrl: String,
     private val headers: Map<String, String>,
-    private val client: HttpClient,
+    internal val client: HttpClient,
     private val ownsClient: Boolean = false,
 ) : WebSocketTransport {
 
@@ -57,11 +57,18 @@ class KtorWebSocketTransport(
     // session and its socket.
     private var sessionJob: Job? = null
 
+    // Called on the client's coroutine as soon as the session is open, before connect() resumes. Lets a test
+    // cancel connect() at that exact point.
+    internal var onSessionOpened: () -> Unit = {}
+
     override val isActive: Boolean
         get() = session?.isActive == true
 
     override suspend fun connect() {
         if (isActive) return
+        // A session that died on its own may still hold its call: end it before opening another.
+        sessionJob?.cancel()
+        sessionJob = null
         // Fails with a message naming the missing plugin, rather than later with an obscure error on the response.
         client.plugin(WebSockets)
         val statement = client.prepareRequest {
@@ -80,14 +87,19 @@ class KtorWebSocketTransport(
                 statement.body<DefaultClientWebSocketSession, Unit> { session ->
                     val sessionClosed = CompletableDeferred<Unit>()
                     opened.complete(session)
+                    onSessionOpened()
                     session.outgoing.invokeOnClose { sessionClosed.complete(Unit) }
                     sessionClosed.await()
                 }
             } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
-                // Whatever ended the call, connect() reports it.
-                opened.completeExceptionally(cause)
+                // Whatever ended the call, connect() reports it. Not as a CancellationException, though: the caller
+                // was not cancelled, and would take it for its own cancellation.
+                opened.completeExceptionally(cause.asCallFailure())
             }
         }
+        // A closed client starts the coroutine already cancelled, without running it: report that too, instead of
+        // waiting forever. A no-op when the session opened or the call failed first.
+        job.invokeOnCompletion { cause -> opened.completeExceptionally(cause.asCallFailure()) }
         try {
             session = opened.await()
             sessionJob = job
@@ -99,6 +111,13 @@ class KtorWebSocketTransport(
             job.cancel()
             throw cause
         }
+    }
+
+    private fun Throwable?.asCallFailure(): Throwable = when (this) {
+        null -> IllegalStateException("The WebSocket call ended before the session opened")
+        is CancellationException ->
+            IllegalStateException("The WebSocket call was cancelled before the session opened", this)
+        else -> this
     }
 
     override suspend fun send(message: String) {

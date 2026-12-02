@@ -48,9 +48,9 @@ class ManyConnectionsTest {
                 }
                 val median = roundTrips[roundTrips.size / 2]
                 assertTrue(
-                    median < 100.milliseconds,
+                    median < MAX_MEDIAN_ROUND_TRIP,
                     "median round trip $median over $connectionCount open connections " +
-                        "(slowest ${roundTrips.last()}), expected well under 100 ms on a local socket",
+                        "(slowest ${roundTrips.last()}), expected under $MAX_MEDIAN_ROUND_TRIP on a local socket",
                 )
             } finally {
                 connections.forEach { runCatching { it.close() } }
@@ -66,6 +66,9 @@ class ManyConnectionsTest {
     private companion object {
         const val ROUND_TRIPS = 5
         const val OPENED_AT_ONCE = 10
+
+        // Far above a local round trip (a few milliseconds), far below the half second of a starved selector loop.
+        val MAX_MEDIAN_ROUND_TRIP = 250.milliseconds
     }
 
 }

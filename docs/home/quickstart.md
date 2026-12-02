@@ -198,7 +198,14 @@ use your own client instead (a proxy, timeouts, TLS settings…), set `webSocket
 the Ktor `WebSockets` plugin installed, and kdriver never closes it:
 
 ```kotlin
-val client = HttpClient(CIO) { install(WebSockets) }
+val client = HttpClient(CIO) {
+    install(WebSockets)
+    // CIO caps connections per host and port at 100 by default, and each tab holds one: lift the cap.
+    engine {
+        maxConnectionsCount = Int.MAX_VALUE
+        endpoint.maxConnectionsPerRoute = Int.MAX_VALUE
+    }
+}
 val browser = createBrowser(this) {
     webSocketClient = client
 }

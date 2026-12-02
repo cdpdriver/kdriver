@@ -6,8 +6,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * A [KtorWebSocketTransport.connect] whose caller is cancelled must not leave a session open behind it: nobody would
@@ -41,15 +43,13 @@ class HandshakeCancellationTest {
     fun connectCancelledOnceTheHandshakeIsAnswered_closesTheSession() = runBlocking {
         TestWebSocketServer().use { server ->
             val transport = KtorWebSocketTransport(server.url())
+            val sessionOpened = CountDownLatch(1)
+            transport.onSessionOpened = { sessionOpened.countDown() }
             try {
                 // Started on this thread, which the test then keeps busy: the handshake completes on the client's
                 // own threads, but connect() cannot resume until the thread is free, and by then it is cancelled.
                 val connecting = launch(start = CoroutineStart.UNDISPATCHED) { transport.connect() }
-                val deadline = System.currentTimeMillis() + 10_000
-                while (server.openSessions == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                assertEquals(1, server.openSessions, "the server never answered the handshake")
-                // Leave the client the time to read the answer and hand the session over.
-                Thread.sleep(500)
+                assertTrue(sessionOpened.await(10, TimeUnit.SECONDS), "the session never opened")
 
                 connecting.cancel()
                 connecting.join()

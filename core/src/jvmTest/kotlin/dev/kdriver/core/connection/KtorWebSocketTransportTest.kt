@@ -3,7 +3,10 @@ package dev.kdriver.core.connection
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.websocket.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -12,13 +15,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStream
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertIsNot
 import kotlin.test.assertTrue
 
 /**
@@ -128,7 +135,7 @@ class KtorWebSocketTransportTest {
             suspend fun cycle(): HttpClient {
                 val transport = KtorWebSocketTransport(server.url())
                 transport.connect()
-                val client = transport.clientForTest()
+                val client = transport.client
                 assertTrue(client.isActive)
                 transport.close()
                 return client
@@ -136,9 +143,12 @@ class KtorWebSocketTransportTest {
             repeat(5) { cycle() } // warm-up: thread pools grow to their working size
             val threadsBefore = Thread.activeCount()
             val clients = List(CYCLES) { cycle() }
-            val threadsAfter = Thread.activeCount()
-
-            assertTrue(clients.none { it.isActive }, "a transport left its own client open")
+            // A closed client completes once what runs in it has stopped; one left open never does.
+            withTimeout(10_000) { clients.forEach { it.coroutineContext[Job]!!.join() } }
+            // Threads that were busy with the last cycles may take a moment to go back to their pool.
+            val threadsAfter = withTimeoutOrNull(10_000) {
+                while (Thread.activeCount() > threadsBefore + THREAD_SLACK) delay(50)
+            }.let { Thread.activeCount() }
             assertTrue(
                 threadsAfter <= threadsBefore + THREAD_SLACK,
                 "threads grew from $threadsBefore to $threadsAfter over $CYCLES create/close cycles",
@@ -165,11 +175,47 @@ class KtorWebSocketTransportTest {
         val client = webSocketClient()
         try {
             val transport = KtorWebSocketTransport("ws://127.0.0.1:$port/devtools/page/x", emptyMap(), client)
-            assertFails { withTimeout(10_000) { transport.connect() } }
+            val error = assertFails { withTimeout(10_000) { transport.connect() } }
+            assertIsNot<TimeoutCancellationException>(error, "connect() hung instead of failing")
+            assertIsNot<CancellationException>(error, "a failed connect() must not look like a cancellation")
             assertFalse(transport.isActive)
             assertTrue(client.isActive)
         } finally {
             client.close()
+        }
+    }
+
+    @Test
+    fun connect_failsPromptly_whenTheClientIsClosed() = runBlocking {
+        TestWebSocketServer().use { server ->
+            val client = webSocketClient().apply { close() }
+            val transport = KtorWebSocketTransport(server.url(), emptyMap(), client)
+            val error = assertFails { withTimeout(10_000) { transport.connect() } }
+            assertIs<IllegalStateException>(error, "expected a failure, got $error")
+            assertFalse(transport.isActive)
+        }
+    }
+
+    @Test
+    fun connect_failsAsAFailure_whenTheClientIsClosedDuringTheHandshake() = runBlocking {
+        val gate = CountDownLatch(1)
+        TestWebSocketServer(handshakeGate = gate).use { server ->
+            val client = webSocketClient()
+            val transport = KtorWebSocketTransport(server.url(), emptyMap(), client)
+            try {
+                val connecting = async { runCatching { transport.connect() } }
+                withTimeout(10_000) { while (server.handshakesReceived == 0) delay(10) }
+
+                client.close()
+                // Closing a client lets its calls finish: end the one in flight, as closing its engine would.
+                client.coroutineContext[Job]!!.cancel()
+
+                val error = withTimeout(10_000) { connecting.await() }.exceptionOrNull()
+                assertIs<IllegalStateException>(error, "expected a failure, not a cancellation: $error")
+                assertTrue(this.isActive)
+            } finally {
+                gate.countDown()
+            }
         }
     }
 
@@ -181,8 +227,6 @@ class KtorWebSocketTransportTest {
         reply.await()
     }
 
-    private fun KtorWebSocketTransport.clientForTest(): HttpClient =
-        KtorWebSocketTransport::class.java.getDeclaredField("client").apply { isAccessible = true }.get(this) as HttpClient
 
     private suspend fun awaitOpenSessions(server: TestWebSocketServer, expected: Int) {
         withTimeout(10_000) { while (server.openSessions != expected) delay(20) }
