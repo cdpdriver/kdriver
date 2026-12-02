@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Default [WebSocketTransport] backed by a Ktor WebSocket session.
@@ -106,11 +108,23 @@ class KtorWebSocketTransport(
         } catch (cause: CancellationException) {
             // The session may have opened just as the caller was cancelled: close it before ending its call.
             if (opened.isCompleted) {
-                withContext(NonCancellable) { runCatching { opened.await().close() } }
+                withContext(NonCancellable) {
+                    runCatching { opened.await().close() }
+                    job.endAfterClose()
+                }
             }
             job.cancel()
             throw cause
         }
+    }
+
+    /**
+     * Ends the call of a session that was just closed: lets it finish on its own first, so that the close frame is
+     * sent and answered, then cancels whatever is left after [CLOSE_TIMEOUT].
+     */
+    private suspend fun Job.endAfterClose() {
+        withTimeoutOrNull(CLOSE_TIMEOUT) { join() }
+        cancel()
     }
 
     private fun Throwable?.asCallFailure(): Throwable = when (this) {
@@ -140,11 +154,15 @@ class KtorWebSocketTransport(
         session = null
         // End the call the session lived in, so that nothing of it outlives the transport, even when the client
         // is shared and stays open.
-        sessionJob?.cancel()
+        sessionJob?.endAfterClose()
         sessionJob = null
         // Close the client too when it is this transport's own, otherwise its threads and connection pool leak
         // across browser create/stop cycles (ISSUE-9). A shared client is left to its owner.
         if (ownsClient) client.close()
+    }
+
+    private companion object {
+        val CLOSE_TIMEOUT = 1.seconds
     }
 
 }
