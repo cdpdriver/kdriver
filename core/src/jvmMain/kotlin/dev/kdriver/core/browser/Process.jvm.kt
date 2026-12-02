@@ -3,11 +3,14 @@ package dev.kdriver.core.browser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.files.Path
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.io.bufferedReader
 import kotlin.io.path.createTempDirectory
 import kotlin.io.readText
@@ -25,11 +28,18 @@ actual suspend fun startProcess(
 
         val builder = ProcessBuilder(command)
         builder.redirectInput(ProcessBuilder.Redirect.PIPE)
-        builder.redirectOutput(ProcessBuilder.Redirect.PIPE)
+        // Nothing reads the browser's stdout: discarded, so it cannot fill up a pipe.
+        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
         builder.redirectError(ProcessBuilder.Redirect.PIPE)
         if (isPosix) builder.redirectErrorStream(false)
 
         val process = builder.start()
+        // A pipe nobody reads fills up (16 KB to 64 KB), then the browser blocks on its next write to stderr and stops
+        // answering, as long as it lives: stderr is read from the start, and its last bytes kept for the start failure
+        // message (readStderrSnapshot).
+        val tail = OutputTail(STDERR_TAIL_BYTES)
+        stderrTails[process] = tail
+        drain(process.errorStream, tail, "kdriver-stderr-${process.pid()}")
         process
     }
 }
@@ -75,22 +85,56 @@ actual fun getEnv(name: String): String? {
 }
 
 /**
- * Reads whatever is currently buffered on the process's stderr, bounded in both size and time.
+ * The last [maxBytes] the process wrote to its stderr so far, or null when it wrote nothing.
  *
- * Both bounds matter: the stream stays open for as long as the process lives, so an unbounded read
- * would block until it exits. That is why the equivalent block used to be commented out with
- * "seems to block indefinitely on CI".
+ * Read from what [startProcess] keeps while it drains the stream, so it returns at once: [timeoutMillis] is not needed.
  */
 actual suspend fun Process.readStderrSnapshot(maxBytes: Int, timeoutMillis: Long): String? =
-    withTimeoutOrNull(timeoutMillis) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val buffer = ByteArray(maxBytes)
-                val read = errorStream.read(buffer)
-                if (read > 0) String(buffer, 0, read) else null
-            }.getOrNull()
+    stderrTails[this]?.snapshot(maxBytes)?.takeIf { it.isNotEmpty() }?.toString(Charsets.UTF_8)
+
+// The stderr tails of the processes startProcess launched; weak keys, so a process forgotten by its browser goes too.
+private val stderrTails: MutableMap<Process, OutputTail> = Collections.synchronizedMap(WeakHashMap())
+
+private const val STDERR_TAIL_BYTES = 64 * 1024
+private const val DRAIN_CHUNK_BYTES = 8 * 1024
+
+/** Reads [stream] until it ends (the process exited), on a daemon thread of its own, into [tail]. */
+private fun drain(stream: InputStream, tail: OutputTail, name: String) {
+    Thread({
+        try {
+            stream.use { input ->
+                val chunk = ByteArray(DRAIN_CHUNK_BYTES)
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read < 0) break
+                    tail.append(chunk, read)
+                }
+            }
+        } catch (_: IOException) {
+            // The stream was closed under the reader: the process is gone, nothing more to read.
         }
+    }, name).apply { isDaemon = true }.start()
+}
+
+/** The last [capacity] bytes written to it. */
+internal class OutputTail(private val capacity: Int) {
+
+    private val buffer = ByteArray(capacity)
+    private var written = 0L
+
+    @Synchronized
+    fun append(bytes: ByteArray, length: Int) {
+        for (i in 0 until length) buffer[((written + i) % capacity).toInt()] = bytes[i]
+        written += length
     }
+
+    /** The last [maxBytes] bytes, at most [capacity]. */
+    @Synchronized
+    fun snapshot(maxBytes: Int): ByteArray {
+        val size = minOf(written, capacity.toLong(), maxBytes.toLong()).toInt()
+        return ByteArray(size) { i -> buffer[((written - size + i) % capacity).toInt()] }
+    }
+}
 
 /**
  * Kills this process and every descendant.

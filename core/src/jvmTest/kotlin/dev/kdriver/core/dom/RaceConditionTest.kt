@@ -399,13 +399,16 @@ class RaceConditionTest {
 
         // Start async operation, then detach element while promise is pending
         try {
-            // This async function takes 200ms
+            // The function waits until the test lets it go on, not for a fixed time: with a timer, a page or a runner
+            // busy for longer than the timer ran the rest of the function before the removal, and it saw the element
+            // still connected.
             val result = coroutineScope {
                 val resultJob = async {
                     button.apply<String>(
                         jsFunction = """
                             async (elem) => {
-                                await new Promise(resolve => setTimeout(resolve, 200));
+                                window.__applyStarted = true;
+                                await new Promise(resolve => { window.__resumeApply = resolve; });
                                 return elem.isConnected ? 'connected' : 'detached';
                             }
                         """.trimIndent(),
@@ -413,9 +416,13 @@ class RaceConditionTest {
                     )
                 }
 
-                // Detach element while promise is pending
-                delay(50)
-                tab.evaluate<String>("document.getElementById('target-button').remove();'removed'")
+                // Detach element while promise is pending: once the function is running, then let it go on
+                while (!resultJob.isCompleted && tab.evaluate<Boolean>("window.__applyStarted === true") != true) {
+                    delay(10)
+                }
+                tab.evaluate<String>(
+                    "document.getElementById('target-button').remove(); window.__resumeApply(); 'removed'"
+                )
 
                 // Wait for result
                 resultJob.await()

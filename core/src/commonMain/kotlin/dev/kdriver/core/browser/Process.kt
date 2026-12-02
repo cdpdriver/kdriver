@@ -9,12 +9,13 @@ expect abstract class Process {
 }
 
 /**
- * Reads whatever is currently buffered on the process's stderr, or null if unavailable.
+ * What the process wrote to its stderr so far (its last [maxBytes]), or null if unavailable.
  *
  * Bounded in size and time on purpose: the stream stays open for the process's whole life, so an
  * unbounded read would block until it exits rather than returning what the browser has said so far.
  *
- * Returns null where stderr is not captured (Linux, where the child simply inherits ours).
+ * Returns null where stderr is not captured (native targets: the child inherits ours on Linux, and
+ * its output is discarded on macOS).
  */
 expect suspend fun Process.readStderrSnapshot(
     maxBytes: Int = 64 * 1024,

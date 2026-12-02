@@ -4,7 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
+import platform.Foundation.NSFileHandle
 import platform.Foundation.NSPipe
+import platform.Foundation.fileHandleWithNullDevice
 import platform.Foundation.NSTask
 import platform.Foundation.launch
 import platform.Foundation.launchPath
@@ -31,10 +33,11 @@ actual suspend fun startProcess(
     task.launchPath = exe.toString()
     task.arguments = params
 
-    // Set up pipes for stdin, stdout, stderr
+    // Nothing reads the browser's output: a pipe nobody reads fills up, then the browser blocks on its next write and
+    // stops answering. Its stdout and stderr are discarded instead.
     task.standardInput = NSPipe()
-    task.standardOutput = NSPipe()
-    task.standardError = NSPipe()
+    task.standardOutput = NSFileHandle.fileHandleWithNullDevice()
+    task.standardError = NSFileHandle.fileHandleWithNullDevice()
 
     task.launch()
     NSTaskProcess(task)

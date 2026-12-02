@@ -125,7 +125,7 @@ suspend fun login(page: Tab, email: String, password: String) {
 fun main() = runBlocking {
     val browser = createBrowser(this)
     val page = browser.get("https://cdpdriver.github.io/examples/login-page.html")
-    page.wait(500) // Wait for the page to load
+    page.waitForReadyState(ReadyState.COMPLETE) // Wait for the page to load, scripts included
 
     val name = "John Doe"
     val email = "john.doe@example.com"
