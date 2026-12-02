@@ -113,7 +113,7 @@ class KtorWebSocketTransport(
                     job.endAfterClose()
                 }
             }
-            job.cancel()
+            job.cancel() // when the session never opened
             throw cause
         }
     }
@@ -123,8 +123,11 @@ class KtorWebSocketTransport(
      * sent and answered, then cancels whatever is left after [CLOSE_TIMEOUT].
      */
     private suspend fun Job.endAfterClose() {
-        withTimeoutOrNull(CLOSE_TIMEOUT) { join() }
-        cancel()
+        try {
+            withTimeoutOrNull(CLOSE_TIMEOUT) { join() }
+        } finally {
+            cancel()
+        }
     }
 
     private fun Throwable?.asCallFailure(): Throwable = when (this) {
@@ -149,8 +152,10 @@ class KtorWebSocketTransport(
         }
     }
 
-    override suspend fun close() {
-        session?.close()
+    override suspend fun close() = withContext(NonCancellable) {
+        // NonCancellable: a caller that is being cancelled (a `finally` block, for instance) must still close
+        // everything below; the wait in it is bounded by CLOSE_TIMEOUT.
+        session?.let { runCatching { it.close() } }
         session = null
         // End the call the session lived in, so that nothing of it outlives the transport, even when the client
         // is shared and stays open.

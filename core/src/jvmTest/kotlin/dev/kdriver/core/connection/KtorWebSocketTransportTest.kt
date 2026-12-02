@@ -4,10 +4,13 @@ import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.websocket.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -216,6 +219,27 @@ class KtorWebSocketTransportTest {
             } finally {
                 gate.countDown()
             }
+        }
+    }
+
+    @Test
+    fun close_fromACoroutineBeingCancelled_stillClosesTheSessionAndItsClient() = runBlocking {
+        TestWebSocketServer().use { server ->
+            val transport = KtorWebSocketTransport(server.url())
+            transport.connect()
+            val closing = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    transport.close()
+                }
+            }
+
+            closing.cancelAndJoin()
+
+            awaitOpenSessions(server, 0)
+            assertEquals(1, server.closeFramesReceived, "the session should be closed, not just dropped")
+            withTimeout(10_000) { transport.client.coroutineContext[Job]!!.join() }
         }
     }
 
