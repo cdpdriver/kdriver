@@ -28,6 +28,22 @@ class ElementTest {
     }
 
     @Test
+    fun testClearInputOnTextarea() = runBlocking {
+        val browser = createBrowser(this, headless = true, sandbox = false)
+        val tab = browser.get("data:text/html,<textarea id=t>hello</textarea>")
+
+        val textarea = tab.select("#t")
+
+        assertEquals("hello", textarea.getInputValue())
+        textarea.clearInput()
+        assertEquals("", textarea.getInputValue())
+        textarea.sendKeys("KDriver")
+        assertEquals("KDriver", textarea.getInputValue())
+
+        browser.stop()
+    }
+
+    @Test
     fun testQuerySelector() = runBlocking {
         val browser = createBrowser(this, headless = true, sandbox = false)
         val tab = browser.get(sampleFile("groceries.html"))
