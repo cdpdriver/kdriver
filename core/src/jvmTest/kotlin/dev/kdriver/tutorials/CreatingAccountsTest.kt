@@ -1,6 +1,7 @@
 package dev.kdriver.tutorials
 
 import dev.kdriver.core.browser.createBrowser
+import dev.kdriver.core.tab.ReadyState
 import dev.kdriver.core.tab.Tab
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -48,7 +49,9 @@ class CreatingAccountsTest {
     fun testCreatingAccounts() = runBlocking {
         val browser = createBrowser(this, headless = true, sandbox = false)
         val page = browser.get("https://cdpdriver.github.io/examples/login-page.html")
-        page.wait(500) // Wait for the page to load
+        // Wait for the page to load, scripts included: a fixed wait was too short when the page's stylesheet came late,
+        // and the form was then used before its script ran.
+        page.waitForReadyState(ReadyState.COMPLETE)
 
         val name = "John Doe"
         val email = "john.doe@example.com"
