@@ -1,13 +1,21 @@
 package dev.kdriver.core.connection
 
 import io.ktor.client.*
+import io.ktor.client.plugins.*
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.websocket.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Default [WebSocketTransport] backed by a Ktor WebSocket session.
@@ -15,28 +23,81 @@ import kotlinx.coroutines.isActive
  * @param websocketUrl The `ws://` or `wss://` URL to open.
  * @param headers Extra HTTP headers sent with the WebSocket handshake, for instance credentials
  * expected by a reverse proxy in front of the browser.
+ * @param client The client the session is opened with. It must have the [WebSockets] plugin installed. Several
+ * transports can share one client.
+ * @param ownsClient Whether [close] also closes [client]. Leave it false for a client shared with other
+ * transports.
  */
 class KtorWebSocketTransport(
     private val websocketUrl: String,
-    private val headers: Map<String, String> = emptyMap(),
+    private val headers: Map<String, String>,
+    private val client: HttpClient,
+    private val ownsClient: Boolean = false,
 ) : WebSocketTransport {
 
-    private val client = HttpClient(getWebSocketClientEngine()) {
-        install(WebSockets)
-    }
+    /**
+     * Opens the session with a client of its own, created for this transport and closed by [close].
+     *
+     * @param websocketUrl The `ws://` or `wss://` URL to open.
+     * @param headers Extra HTTP headers sent with the WebSocket handshake.
+     */
+    constructor(
+        websocketUrl: String,
+        headers: Map<String, String> = emptyMap(),
+    ) : this(
+        websocketUrl,
+        headers,
+        HttpClient(getWebSocketClientEngine()) { install(WebSockets) },
+        ownsClient = true,
+    )
 
     private var session: ClientWebSocketSession? = null
+
+    // The coroutine that holds the HTTP call the session lives in. Cancelling it ends the call, and with it the
+    // session and its socket.
+    private var sessionJob: Job? = null
 
     override val isActive: Boolean
         get() = session?.isActive == true
 
     override suspend fun connect() {
         if (isActive) return
-        session = client.webSocketSession {
+        // Fails with a message naming the missing plugin, rather than later with an obscure error on the response.
+        client.plugin(WebSockets)
+        val statement = client.prepareRequest {
             // Take the whole URL as given — scheme included — so a wss:// endpoint (for instance a
             // browser reached through a TLS-terminating reverse proxy) is opened over TLS.
             url.takeFrom(websocketUrl)
             this@KtorWebSocketTransport.headers.forEach { (name, value) -> header(name, value) }
+        }
+        val opened = CompletableDeferred<DefaultClientWebSocketSession>()
+        // Same as Ktor's `webSocketSession`, except that the coroutine holding the call is kept, so that a
+        // handshake abandoned by a cancelled caller can be stopped. Ktor's own coroutine cannot be reached: it
+        // would finish the handshake and keep the session open, unused, until the client is closed — never, for
+        // a client shared by the whole process.
+        val job = client.launch {
+            try {
+                statement.body<DefaultClientWebSocketSession, Unit> { session ->
+                    val sessionClosed = CompletableDeferred<Unit>()
+                    opened.complete(session)
+                    session.outgoing.invokeOnClose { sessionClosed.complete(Unit) }
+                    sessionClosed.await()
+                }
+            } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+                // Whatever ended the call, connect() reports it.
+                opened.completeExceptionally(cause)
+            }
+        }
+        try {
+            session = opened.await()
+            sessionJob = job
+        } catch (cause: CancellationException) {
+            // The session may have opened just as the caller was cancelled: close it before ending its call.
+            if (opened.isCompleted) {
+                withContext(NonCancellable) { runCatching { opened.await().close() } }
+            }
+            job.cancel()
+            throw cause
         }
     }
 
@@ -58,9 +119,13 @@ class KtorWebSocketTransport(
     override suspend fun close() {
         session?.close()
         session = null
-        // Close the engine-backed client too, otherwise its threads/connection pool leak across
-        // browser create/stop cycles (ISSUE-9).
-        client.close()
+        // End the call the session lived in, so that nothing of it outlives the transport, even when the client
+        // is shared and stays open.
+        sessionJob?.cancel()
+        sessionJob = null
+        // Close the client too when it is this transport's own, otherwise its threads and connection pool leak
+        // across browser create/stop cycles (ISSUE-9). A shared client is left to its owner.
+        if (ownsClient) client.close()
     }
 
 }

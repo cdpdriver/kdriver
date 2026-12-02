@@ -1,6 +1,7 @@
 package dev.kdriver.core.browser
 
 import dev.kdriver.core.exceptions.NoBrowserExecutablePathException
+import io.ktor.client.*
 import io.ktor.util.logging.*
 import kotlinx.io.files.Path
 
@@ -110,6 +111,16 @@ class Config(
     val usesCustomDataDir: Boolean
         get() = _customDataDir
 
+    /**
+     * Client the WebSocket connections to the browser are opened with. It must have the
+     * [io.ktor.client.plugins.websocket.WebSockets] plugin installed.
+     *
+     * When null (the default), every connection uses one client shared by the whole process, created on first use
+     * and never closed. A client set here is shared by all the connections of the browser, and never closed by
+     * kdriver: close it yourself once you no longer need it.
+     */
+    var webSocketClient: HttpClient? = null
+
     private val defaultBrowserArgs: List<String> = listOf(
         "--remote-allow-origins=*",
         "--no-first-run",
@@ -195,6 +206,7 @@ class Config(
         copy._userDataDir = _userDataDir
         copy._customDataDir = _customDataDir
         copy._extensions.addAll(_extensions)
+        copy.webSocketClient = webSocketClient
     }
 
     fun addArgument(arg: String) {

@@ -82,10 +82,17 @@ open class DefaultConnection(
      * Creates the [WebSocketTransport] used to talk to the browser.
      *
      * Overridable so tests can inject a fake transport without a real browser. The owner's
-     * [dev.kdriver.core.browser.Config.connectionHeaders] are sent with the handshake.
+     * [dev.kdriver.core.browser.Config.connectionHeaders] are sent with the handshake, through the owner's
+     * [dev.kdriver.core.browser.Config.webSocketClient], or else the client shared by the whole process. Neither
+     * is closed with the connection.
      */
     protected open fun createTransport(): WebSocketTransport =
-        KtorWebSocketTransport(websocketUrl, owner?.config?.connectionHeaders.orEmpty())
+        KtorWebSocketTransport(
+            websocketUrl,
+            owner?.config?.connectionHeaders.orEmpty(),
+            owner?.config?.webSocketClient ?: defaultWebSocketClient(),
+            ownsClient = false,
+        )
 
     /**
      * Current time in epoch millis, used to measure how long the connection has been quiet.

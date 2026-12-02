@@ -1,6 +1,7 @@
 package dev.kdriver.core.browser
 
 import dev.kdriver.core.browser.Config.Defaults
+import io.ktor.client.*
 import kotlinx.io.files.Path
 
 /**
@@ -48,6 +49,11 @@ class ConfigBuilder {
     var connectionHeaders: Map<String, String> = emptyMap()
 
     /**
+     * Client the WebSocket connections to the browser are opened with. See [Config.webSocketClient].
+     */
+    var webSocketClient: HttpClient? = null
+
+    /**
      * Builds the Config instance with the configured parameters.
      */
     fun build(): Config {
@@ -70,6 +76,6 @@ class ConfigBuilder {
             debugStringLimit = debugStringLimit,
             browserUrl = browserUrl,
             connectionHeaders = connectionHeaders,
-        )
+        ).also { it.webSocketClient = webSocketClient }
     }
 }
