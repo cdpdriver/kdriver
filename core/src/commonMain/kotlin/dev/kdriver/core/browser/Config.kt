@@ -121,6 +121,37 @@ class Config(
      */
     var webSocketClient: HttpClient? = null
 
+    /**
+     * Where the browser is reached, asked again each time kdriver connects to it: for a browser
+     * behind a proxy or a relay whose address can change while the browser keeps running.
+     *
+     * When set, kdriver calls it for the address of the browser, in the format of [browserUrl], and
+     * uses what it returns at that moment:
+     * - once when [DefaultBrowser.start] reaches the DevTools HTTP endpoint (`/json/version`);
+     * - before every WebSocket connection, of the browser itself and of each of its targets (pages,
+     *   iframes, workers…): the first one, and each new one opened after the previous one went away.
+     *
+     * Each connection keeps its DevTools path (`/devtools/page/<id>`, …) and moves to the returned
+     * address. An open connection is never moved: a new address only applies to the next connection.
+     * A transport injected by overriding [dev.kdriver.core.connection.DefaultConnection.createTransport]
+     * follows it by asking [dev.kdriver.core.connection.DefaultConnection.resolveWebSocketUrl] when it
+     * connects.
+     * Like [browserUrl], setting it means connecting to an already running browser rather than
+     * launching one, and it takes precedence over [browserUrl], [host] and [port].
+     *
+     * The address must lead to the same browser: the DevTools paths kdriver keeps name its targets.
+     * [Browser.testConnection] keeps using the address [DefaultBrowser.start] got.
+     *
+     * What it throws is thrown by the command that needed the connection, and it is asked again on the
+     * next one. An address that is not a valid [browserUrl] fails the same way, with an
+     * [IllegalArgumentException]. It may be called concurrently, by several connections at once, and
+     * should return promptly: it runs while a connection is being opened, which holds back every
+     * command of that connection.
+     *
+     * Null by default: the address is fixed when the configuration is created, as before.
+     */
+    var browserUrlResolver: (suspend () -> String)? = null
+
     private val defaultBrowserArgs: List<String> = listOf(
         "--remote-allow-origins=*",
         "--no-first-run",
@@ -207,6 +238,7 @@ class Config(
         copy._customDataDir = _customDataDir
         copy._extensions.addAll(_extensions)
         copy.webSocketClient = webSocketClient
+        copy.browserUrlResolver = browserUrlResolver
     }
 
     fun addArgument(arg: String) {

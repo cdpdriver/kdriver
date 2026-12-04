@@ -54,6 +54,11 @@ class ConfigBuilder {
     var webSocketClient: HttpClient? = null
 
     /**
+     * Where the browser is reached, asked again each time kdriver connects to it. See [Config.browserUrlResolver].
+     */
+    var browserUrlResolver: (suspend () -> String)? = null
+
+    /**
      * Builds the Config instance with the configured parameters.
      */
     fun build(): Config {
@@ -76,6 +81,9 @@ class ConfigBuilder {
             debugStringLimit = debugStringLimit,
             browserUrl = browserUrl,
             connectionHeaders = connectionHeaders,
-        ).also { it.webSocketClient = webSocketClient }
+        ).also {
+            it.webSocketClient = webSocketClient
+            it.browserUrlResolver = browserUrlResolver
+        }
     }
 }

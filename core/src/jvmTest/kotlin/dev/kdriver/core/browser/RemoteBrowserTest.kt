@@ -1,11 +1,13 @@
 package dev.kdriver.core.browser
 
+import dev.kdriver.core.exceptions.ConnectionClosedException
 import dev.kdriver.core.tab.evaluate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -71,6 +73,56 @@ class RemoteBrowserTest {
             proxy.stop()
             owner.stop()
         }
+    }
+
+    @Test
+    fun attachThroughResolvedAddress_followsTheAddressWhenItChanges() = runBlocking {
+        val owner = createBrowser(this, headless = true, sandbox = false)
+        val first = PrefixProxy("127.0.0.1", owner.config.port!!, "/first", auth, this).also { it.start() }
+        val second = PrefixProxy("127.0.0.1", owner.config.port!!, "/second", auth, this).also { it.start() }
+        val current = AtomicReference("http://127.0.0.1:${first.port}/first")
+
+        try {
+            val attached = createBrowser(this) {
+                browserUrlResolver = { current.get() }
+                connectionHeaders = mapOf(auth)
+            }
+            assertEquals(null, attached.pid, "attaching must not launch a browser")
+            val tab = assertNotNull(attached.mainTab, "the existing page must be discovered")
+            assertEquals(2, tab.evaluate<Int>("1 + 1"))
+
+            // The relay moves: the old address goes away with every connection through it.
+            current.set("http://127.0.0.1:${second.port}/second")
+            first.stop()
+
+            // A command in flight when its connection drops is never resent, so the first one may fail.
+            val result = retryOnClosedConnection { tab.evaluate<Int>("2 + 3") }
+            assertEquals(5, result)
+            retryOnClosedConnection { attached.updateTargets() }
+            assertTrue(
+                second.webSocketPaths.any { it.startsWith("/second/devtools/page/") } &&
+                    second.webSocketPaths.any { it.startsWith("/second/devtools/browser/") },
+                "the page and browser connections must reconnect through the new address, saw ${second.webSocketPaths}",
+            )
+            assertEquals(emptyList(), second.refusedPaths)
+
+            attached.detach()
+        } finally {
+            first.stop()
+            second.stop()
+            owner.stop()
+        }
+    }
+
+    private suspend fun <T> retryOnClosedConnection(block: suspend () -> T): T {
+        repeat(2) {
+            try {
+                return block()
+            } catch (_: ConnectionClosedException) {
+                // The connection noticed the drop; the next attempt opens a new one.
+            }
+        }
+        return block()
     }
 
 }

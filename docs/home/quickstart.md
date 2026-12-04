@@ -189,6 +189,18 @@ The browser advertises its own, internal, address in `webSocketDebuggerUrl`; whe
 set, kdriver keeps only the path of that URL and connects to it on `browserUrl`. Without
 `browserUrl`, `host` and `port` keep working as before.
 
+When the address of the browser can change while it keeps running (a proxy or a relay that moves),
+set `browserUrlResolver` instead: kdriver calls it, in the format of `browserUrl`, when it starts and
+before every WebSocket connection, of the browser and of each tab or other target. A connection that
+went away is reopened on the address the resolver returns at that moment, on its next command.
+
+```kotlin
+val browser = createBrowser(this) {
+    browserUrlResolver = { relay.currentAddress() } // e.g. "https://relay-2.example.com/browser"
+    connectionHeaders = mapOf("Authorization" to "Bearer <token>")
+}
+```
+
 ## WebSocket client
 
 Every tab, and the browser itself, talks to the browser over a WebSocket connection of its own. By

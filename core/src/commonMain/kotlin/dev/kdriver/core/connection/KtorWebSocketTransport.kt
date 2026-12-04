@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Default [WebSocketTransport] backed by a Ktor WebSocket session.
  *
- * @param websocketUrl The `ws://` or `wss://` URL to open.
+ * @param websocketUrl Gives the `ws://` or `wss://` URL to open, asked on each [connect].
  * @param headers Extra HTTP headers sent with the WebSocket handshake, for instance credentials
  * expected by a reverse proxy in front of the browser.
  * @param client The client the session is opened with. It must have the [WebSockets] plugin installed. Several
@@ -30,12 +30,27 @@ import kotlin.time.Duration.Companion.seconds
  * @param ownsClient Whether [close] also closes [client]. Leave it false for a client shared with other
  * transports.
  */
-class KtorWebSocketTransport(
-    private val websocketUrl: String,
+class KtorWebSocketTransport internal constructor(
+    private val websocketUrl: suspend () -> String,
     private val headers: Map<String, String>,
     internal val client: HttpClient,
-    private val ownsClient: Boolean = false,
+    private val ownsClient: Boolean,
 ) : WebSocketTransport {
+
+    /**
+     * Opens the session with [client].
+     *
+     * @param websocketUrl The `ws://` or `wss://` URL to open.
+     * @param headers Extra HTTP headers sent with the WebSocket handshake.
+     * @param client The client the session is opened with. It must have the [WebSockets] plugin installed.
+     * @param ownsClient Whether [close] also closes [client].
+     */
+    constructor(
+        websocketUrl: String,
+        headers: Map<String, String>,
+        client: HttpClient,
+        ownsClient: Boolean = false,
+    ) : this({ websocketUrl }, headers, client, ownsClient)
 
     /**
      * Opens the session with a client of its own, created for this transport and closed by [close].
@@ -73,10 +88,11 @@ class KtorWebSocketTransport(
         sessionJob = null
         // Fails with a message naming the missing plugin, rather than later with an obscure error on the response.
         client.plugin(WebSockets)
+        val address = websocketUrl()
         val statement = client.prepareRequest {
             // Take the whole URL as given — scheme included — so a wss:// endpoint (for instance a
             // browser reached through a TLS-terminating reverse proxy) is opened over TLS.
-            url.takeFrom(websocketUrl)
+            url.takeFrom(address)
             this@KtorWebSocketTransport.headers.forEach { (name, value) -> header(name, value) }
         }
         val opened = CompletableDeferred<DefaultClientWebSocketSession>()

@@ -61,6 +61,28 @@ class ConfigTest {
     }
 
     @Test
+    fun testCopyKeepsTheBrowserUrlResolver() {
+        val original = Config(browserExecutablePath = Path("/usr/bin/chromium"))
+        assertNull(original.copy().browserUrlResolver)
+
+        val resolver: suspend () -> String = { "http://127.0.0.1:9222" }
+        original.browserUrlResolver = resolver
+
+        assertSame(resolver, original.copy().browserUrlResolver)
+    }
+
+    @Test
+    fun testBuilderSetsTheBrowserUrlResolver() {
+        assertNull(config { browserExecutablePath = Path("/usr/bin/chromium") }.browserUrlResolver)
+        val resolver: suspend () -> String = { "http://127.0.0.1:9222" }
+        val built = config {
+            browserExecutablePath = Path("/usr/bin/chromium")
+            browserUrlResolver = resolver
+        }
+        assertSame(resolver, built.browserUrlResolver)
+    }
+
+    @Test
     fun testCopyDoesNotDuplicateDefaultArguments() {
         val original = Config(browserExecutablePath = Path("/usr/bin/chromium"))
 
