@@ -215,6 +215,17 @@ class BrowserUrlWiringTest {
     }
 
     @Test
+    fun start_withResolverReturningAnInvalidAddress_failsWithIllegalArgumentException() = runBlocking {
+        val browser = DefaultBrowser(
+            CoroutineScope(Dispatchers.Default),
+            Config(browserExecutablePath = chrome).apply { browserUrlResolver = { "ws://127.0.0.1:9222" } },
+        )
+
+        assertFailsWith<IllegalArgumentException> { browser.start() }
+        assertNull(browser.pid, "nothing is launched for a resolved address")
+    }
+
+    @Test
     fun connections_sendTheConnectionHeadersInTheirHandshake() = runBlocking {
         ServerSocket(0).use { server ->
             val browser = DefaultBrowser(

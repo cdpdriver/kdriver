@@ -30,8 +30,9 @@ import kotlinx.coroutines.flow.Flow
  * overrides, injected scripts, node ids…) is gone. When a transport replaces a previous one,
  * [DefaultConnection] re-runs its own preparation and the restorers registered with
  * [Connection.registerReconnectRestore] before it sends the command that needed the new transport.
- * A new transport is only ever created for a command: after
- * [DefaultConnection.close], none is, and commands fail with a
+ * If the transport is replaced again in the short window between that step and the send, the
+ * command goes out first and the restorers run before the next command. A new transport is only
+ * ever created for a command: after [DefaultConnection.close], none is, and commands fail with a
  * [dev.kdriver.core.exceptions.ConnectionClosedException].
  *
  * ## Commands lost with a transport
@@ -39,8 +40,14 @@ import kotlinx.coroutines.flow.Flow
  * When the transport goes away (the collection of [incoming] ends, normally or with an error, or
  * [send] throws) or the connection is closed, every command still waiting for its reply fails with a
  * [dev.kdriver.core.exceptions.ConnectionClosedException], and a reply arriving later is dropped.
- * Such a command is never sent again: it may already have run in the browser, so the caller decides.
- * The only message sent twice is one whose [send] threw, since the browser never received it.
+ * A transport replaced while its [incoming] was still being collected (it reported [isActive] false
+ * first, or the collection was cancelled from outside) does not fail them: they wait out the command
+ * timeout and fail with a [dev.kdriver.core.exceptions.CommandTimeoutException]. So [incoming]
+ * should end as soon as the connection is lost.
+ *
+ * Either way, such a command is never sent again: it may already have run in the browser, so the
+ * caller decides. The only message sent twice is one whose [send] threw, since the browser never
+ * received it.
  */
 interface WebSocketTransport {
 
@@ -48,9 +55,9 @@ interface WebSocketTransport {
      * Whether the underlying connection is currently open.
      *
      * Must be false until [connect] succeeds: a transport that is already active when
-     * [DefaultConnection] gets it is neither connected nor listened to, so the replies to its commands
-     * are never read, and it is replaced on the next command. Must become false once the connection
-     * is closed. Read before every command; reporting true for a moment after the socket dropped is
+     * [DefaultConnection] gets it is neither connected nor listened to, so it is discarded as
+     * unusable, and the reply to anything sent on it is never read. Must become false once the
+     * connection is closed. Read before every command; reporting true for a moment after the socket dropped is
      * tolerated, as the end of [incoming] marks the transport unusable anyway.
      */
     val isActive: Boolean

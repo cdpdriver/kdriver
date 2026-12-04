@@ -139,9 +139,14 @@ class Config(
      * Like [browserUrl], setting it means connecting to an already running browser rather than
      * launching one, and it takes precedence over [browserUrl], [host] and [port].
      *
+     * The address must lead to the same browser: the DevTools paths kdriver keeps name its targets.
+     * [Browser.testConnection] keeps using the address [DefaultBrowser.start] got.
+     *
      * What it throws is thrown by the command that needed the connection, and it is asked again on the
      * next one. An address that is not a valid [browserUrl] fails the same way, with an
-     * [IllegalArgumentException]. It may be called concurrently, by several connections at once.
+     * [IllegalArgumentException]. It may be called concurrently, by several connections at once, and
+     * should return promptly: it runs while a connection is being opened, which holds back every
+     * command of that connection.
      *
      * Null by default: the address is fixed when the configuration is created, as before.
      */

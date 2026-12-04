@@ -374,7 +374,7 @@ open class DefaultBrowser(
         }
 
         logger.info("Browser process started with PID: ${process?.pid()}")
-        resolvedBrowserUrl = config.browserUrlResolver?.invoke()
+        resolvedBrowserUrl = config.browserUrlResolver?.invoke()?.also(DevToolsEndpoint::validateBrowserUrl)
         if (resolvedBrowserUrl == null && config.browserUrl == null && config.port == null) error("Port not set")
         http = HTTPApi(endpoint.httpBaseUrl, config.connectionHeaders)
 
