@@ -10,8 +10,12 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * A [WebSocketTransport] that answers every command at once with an empty result, for tests that only
  * need commands to go through. [drop] ends the session as a lost socket would.
+ *
+ * @param onConnect Runs at the start of [connect]; what it throws fails the connection.
  */
-class AnsweringTransport : WebSocketTransport {
+class AnsweringTransport(
+    private val onConnect: suspend () -> Unit = {},
+) : WebSocketTransport {
     private val channel = Channel<String>(Channel.UNLIMITED)
 
     @Volatile
@@ -19,6 +23,7 @@ class AnsweringTransport : WebSocketTransport {
         private set
 
     override suspend fun connect() {
+        onConnect()
         isActive = true
     }
 

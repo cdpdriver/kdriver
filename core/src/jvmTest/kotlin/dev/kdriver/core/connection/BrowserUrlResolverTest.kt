@@ -6,6 +6,11 @@ import dev.kdriver.core.browser.Config
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.files.Path
@@ -21,7 +26,10 @@ import kotlin.test.assertSame
  */
 class BrowserUrlResolverTest {
 
-    /** Opens a fresh [AnsweringTransport] for each session, and records the URL each one was created on. */
+    /**
+     * Opens a fresh [AnsweringTransport] for each session which, like the default transport, asks
+     * [resolveWebSocketUrl] for its URL when it connects; records each URL.
+     */
     private class RecordingConnection(
         websocketUrl: String,
         scope: CoroutineScope,
@@ -30,10 +38,8 @@ class BrowserUrlResolverTest {
         val openedUrls = mutableListOf<String>()
         val transports = mutableListOf<AnsweringTransport>()
 
-        override fun createTransport(): WebSocketTransport {
-            openedUrls += currentWebSocketUrl
-            return AnsweringTransport().also { transports += it }
-        }
+        override fun createTransport(): WebSocketTransport =
+            AnsweringTransport(onConnect = { openedUrls += resolveWebSocketUrl() }).also { transports += it }
 
         suspend fun command() = callCommand("Runtime.enable", null, CommandMode.ONE_SHOT)
     }
@@ -127,7 +133,7 @@ class BrowserUrlResolverTest {
         )
 
         assertSame(failure, assertFailsWith<IllegalStateException> { connection.command() })
-        assertEquals(emptyList(), connection.openedUrls, "no transport is created without an address")
+        assertEquals(emptyList(), connection.openedUrls, "nothing is opened without an address")
 
         connection.command()
 
@@ -145,6 +151,28 @@ class BrowserUrlResolverTest {
 
         assertFailsWith<IllegalArgumentException> { connection.command() }
         assertEquals(emptyList(), connection.openedUrls)
+    }
+
+    @Test
+    fun defaultTransport_opensTheResolvedAddress() = runBlocking {
+        TestWebSocketServer().use { server ->
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                // Nothing listens on the address the connection was created with: only the resolved one answers.
+                val connection = DefaultConnection(
+                    "ws://127.0.0.1:1/devtools/page/t1",
+                    scope,
+                    owner = owner { server.url("").replaceFirst("ws://", "http://") },
+                )
+
+                withTimeout(10_000) { connection.callCommand("Runtime.enable", null, CommandMode.ONE_SHOT) }
+                connection.close()
+
+                assertEquals(1, server.handshakesReceived)
+            } finally {
+                scope.cancel()
+            }
+        }
     }
 
 }

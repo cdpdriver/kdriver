@@ -7,7 +7,9 @@ import kotlinx.coroutines.flow.Flow
  *
  * Extracting this lets [DefaultConnection]'s message plumbing (request/response correlation,
  * event dispatch) be exercised without a real browser, by injecting a fake transport in tests.
- * A custom implementation is injected by overriding [DefaultConnection.createTransport].
+ * A custom implementation is injected by overriding [DefaultConnection.createTransport]. To follow
+ * [dev.kdriver.core.browser.Config.browserUrlResolver], it asks [DefaultConnection.resolveWebSocketUrl]
+ * for the URL to open in [connect], as the default transport does.
  *
  * ## Lifecycle
  *

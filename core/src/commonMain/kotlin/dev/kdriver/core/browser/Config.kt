@@ -133,6 +133,9 @@ class Config(
      *
      * Each connection keeps its DevTools path (`/devtools/page/<id>`, …) and moves to the returned
      * address. An open connection is never moved: a new address only applies to the next connection.
+     * A transport injected by overriding [dev.kdriver.core.connection.DefaultConnection.createTransport]
+     * follows it by asking [dev.kdriver.core.connection.DefaultConnection.resolveWebSocketUrl] when it
+     * connects.
      * Like [browserUrl], setting it means connecting to an already running browser rather than
      * launching one, and it takes precedence over [browserUrl], [host] and [port].
      *

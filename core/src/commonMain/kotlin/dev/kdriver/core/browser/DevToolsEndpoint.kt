@@ -44,11 +44,12 @@ internal class DevToolsEndpoint private constructor(
      * whole path.
      */
     fun moveWebSocketUrl(webSocketUrl: String): String {
-        val url = Url(webSocketUrl)
-        val path = url.encodedPath
-        val devToolsPath = path.lastIndexOf(DEVTOOLS_PATH).takeIf { it >= 0 }?.let(path::substring) ?: path
-        val query = url.encodedQuery.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
-        return webSocketUrl(devToolsPath + query)
+        // Read off the text rather than a parsed URL: the address being left may not even parse (no host or port).
+        val devToolsPath = webSocketUrl.substringBefore('?').lastIndexOf(DEVTOOLS_PATH)
+        return webSocketUrl(
+            if (devToolsPath >= 0) webSocketUrl.substring(devToolsPath)
+            else Url(webSocketUrl).encodedPathAndQuery
+        )
     }
 
     companion object {

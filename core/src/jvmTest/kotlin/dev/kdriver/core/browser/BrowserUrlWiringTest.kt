@@ -82,10 +82,8 @@ class BrowserUrlWiringTest {
     ) : DefaultTab(websocketUrl, scope, targetInfo, owner) {
         val openedUrls = mutableListOf<String>()
 
-        override fun createTransport(): WebSocketTransport {
-            openedUrls += currentWebSocketUrl
-            return AnsweringTransport()
-        }
+        override fun createTransport(): WebSocketTransport =
+            AnsweringTransport(onConnect = { openedUrls += resolveWebSocketUrl() })
     }
 
     /** Records the URL each target would be opened on, and the tabs it creates. */
