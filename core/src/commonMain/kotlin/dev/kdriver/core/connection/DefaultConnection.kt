@@ -4,6 +4,7 @@ import dev.kdriver.cdp.*
 import dev.kdriver.cdp.domain.*
 import dev.kdriver.core.browser.Browser
 import dev.kdriver.core.browser.Config.Defaults
+import dev.kdriver.core.browser.DevToolsEndpoint
 import dev.kdriver.core.exceptions.ConnectionClosedException
 import io.ktor.util.logging.*
 import kotlinx.coroutines.*
@@ -79,16 +80,29 @@ open class DefaultConnection(
     private val pendingRequests = mutableMapOf<Long, CompletableDeferred<Message.Response>>()
 
     /**
-     * Creates the [WebSocketTransport] used to talk to the browser.
+     * The WebSocket URL the current connection is opened on, or the next one will be.
      *
-     * Overridable so tests can inject a fake transport without a real browser. The owner's
+     * The URL the connection was created with, unless the owner's
+     * [dev.kdriver.core.browser.Config.browserUrlResolver] is set: then, right before each new transport is created,
+     * this URL is moved onto the address the resolver returns at that moment, keeping its DevTools path.
+     */
+    @Volatile
+    protected var currentWebSocketUrl: String = websocketUrl
+        private set
+
+    /**
+     * Creates the [WebSocketTransport] used to talk to the browser, on [currentWebSocketUrl].
+     *
+     * Called for the first connection and again for each new one, after the previous transport went away (see
+     * [WebSocketTransport] for what an implementation must guarantee). Overridable so tests can inject a fake
+     * transport without a real browser. The owner's
      * [dev.kdriver.core.browser.Config.connectionHeaders] are sent with the handshake, through the owner's
      * [dev.kdriver.core.browser.Config.webSocketClient], or else the client shared by the whole process. Neither
      * is closed with the connection.
      */
     protected open fun createTransport(): WebSocketTransport =
         KtorWebSocketTransport(
-            websocketUrl,
+            currentWebSocketUrl,
             owner?.config?.connectionHeaders.orEmpty(),
             owner?.config?.webSocketClient ?: defaultWebSocketClient(),
             ownsClient = false,
@@ -197,13 +211,25 @@ open class DefaultConnection(
                 needsRestore = true
                 documentMayHaveChanged()
             }
-            val t = transport ?: createTransport().also { transport = it }
+            val t = transport ?: run {
+                currentWebSocketUrl = resolveWebSocketUrl()
+                createTransport()
+            }.also { transport = it }
             if (!t.isActive) {
                 t.connect()
                 startListening(t)
             }
             t
         }
+    }
+
+    /**
+     * The URL to open the next transport on: the one this connection was created with, moved onto the address the
+     * owner's [dev.kdriver.core.browser.Config.browserUrlResolver] returns now, when it is set.
+     */
+    private suspend fun resolveWebSocketUrl(): String {
+        val resolver = owner?.config?.browserUrlResolver ?: return websocketUrl
+        return DevToolsEndpoint.fromBrowserUrl(resolver()).moveWebSocketUrl(websocketUrl)
     }
 
     private fun startListening(t: WebSocketTransport) {
