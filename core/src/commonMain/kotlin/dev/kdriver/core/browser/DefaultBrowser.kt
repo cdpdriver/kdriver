@@ -401,24 +401,27 @@ open class DefaultBrowser(
 
         if (config.autoDiscoverTargets) {
             logger.info("Enabling autodiscover targets")
+            // Resolved once, before the collectors start: on a multi-threaded dispatcher they would otherwise
+            // all build and cache the domain at the same time, on a map that is not thread-safe.
+            val target = connection.target
             coroutineScope.launch {
-                connection.target.targetInfoChanged.collect(::handleTargetUpdate)
+                target.targetInfoChanged.collect(::handleTargetUpdate)
             }
             coroutineScope.launch {
-                connection.target.targetCreated.collect(::handleTargetUpdate)
+                target.targetCreated.collect(::handleTargetUpdate)
             }
             coroutineScope.launch {
-                connection.target.targetDestroyed.collect(::handleTargetUpdate)
+                target.targetDestroyed.collect(::handleTargetUpdate)
             }
             coroutineScope.launch {
-                connection.target.targetCrashed.collect(::handleTargetUpdate)
+                target.targetCrashed.collect(::handleTargetUpdate)
             }
 
-            connection.target.setDiscoverTargets(discover = true)
+            target.setDiscoverTargets(discover = true)
             // The event collectors above survive a reconnect (they read the connection's shared flow),
             // but the new CDP session won't emit target events until discovery is re-enabled on it.
             connection.registerReconnectRestore("targetDiscovery") {
-                connection.target.setDiscoverTargets(discover = true)
+                target.setDiscoverTargets(discover = true)
             }
         }
 
