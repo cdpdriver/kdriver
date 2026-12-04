@@ -142,4 +142,42 @@ class DevToolsEndpointTest {
         assertEquals(emptyMap<String, String>(), config.connectionHeaders)
     }
 
+    @Test
+    fun moveWebSocketUrl_keepsTheDevToolsPath_andDropsThePreviousPrefix() {
+        val endpoint = DevToolsEndpoint.fromBrowserUrl("https://new.example.com/team/two/")
+
+        assertEquals(
+            "wss://new.example.com/team/two/devtools/page/t1",
+            endpoint.moveWebSocketUrl("wss://old.example.com/team/one/devtools/page/t1"),
+        )
+        // A prefix that itself contains /devtools/ is dropped too: only the last one starts the DevTools path.
+        assertEquals(
+            "wss://new.example.com/team/two/devtools/browser/abc",
+            endpoint.moveWebSocketUrl("ws://old.example.com/devtools/devtools/browser/abc"),
+        )
+    }
+
+    @Test
+    fun moveWebSocketUrl_keepsTheQuery() {
+        val endpoint = DevToolsEndpoint.fromBrowserUrl("http://10.0.0.6:8080")
+
+        assertEquals(
+            "ws://10.0.0.6:8080/devtools/browser/abc?session=1",
+            endpoint.moveWebSocketUrl("ws://10.0.0.5:8080/devtools/browser/abc?session=1"),
+        )
+    }
+
+    @Test
+    fun moveWebSocketUrl_withoutDevToolsPath_keepsTheWholePath() {
+        val endpoint = DevToolsEndpoint.fromBrowserUrl("http://10.0.0.6:8080")
+
+        assertEquals("ws://10.0.0.6:8080/custom/path", endpoint.moveWebSocketUrl("ws://10.0.0.5:8080/custom/path"))
+    }
+
+    @Test
+    fun fromBrowserUrl_rejectsWhatBrowserUrlRejects() {
+        assertFailsWith<IllegalArgumentException> { DevToolsEndpoint.fromBrowserUrl("ws://10.0.0.5:8080") }
+        assertFailsWith<IllegalArgumentException> { DevToolsEndpoint.fromBrowserUrl("http://10.0.0.5:8080/?a=b") }
+    }
+
 }
