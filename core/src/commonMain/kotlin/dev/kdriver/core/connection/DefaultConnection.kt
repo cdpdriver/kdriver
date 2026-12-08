@@ -4,6 +4,7 @@ import dev.kdriver.cdp.*
 import dev.kdriver.cdp.domain.*
 import dev.kdriver.core.browser.Browser
 import dev.kdriver.core.browser.Config.Defaults
+import dev.kdriver.core.browser.DevToolsEndpoint
 import dev.kdriver.core.exceptions.ConnectionClosedException
 import io.ktor.util.logging.*
 import kotlinx.coroutines.*
@@ -81,14 +82,17 @@ open class DefaultConnection(
     /**
      * Creates the [WebSocketTransport] used to talk to the browser.
      *
-     * Overridable so tests can inject a fake transport without a real browser. The owner's
+     * Called for the first connection and again for each new one, after the previous transport went away (see
+     * [WebSocketTransport] for what an implementation must guarantee). The default transport opens the URL
+     * [resolveWebSocketUrl] gives when it connects. Overridable so tests can inject a fake transport without a real
+     * browser. The owner's
      * [dev.kdriver.core.browser.Config.connectionHeaders] are sent with the handshake, through the owner's
      * [dev.kdriver.core.browser.Config.webSocketClient], or else the client shared by the whole process. Neither
      * is closed with the connection.
      */
     protected open fun createTransport(): WebSocketTransport =
         KtorWebSocketTransport(
-            websocketUrl,
+            { resolveWebSocketUrl() },
             owner?.config?.connectionHeaders.orEmpty(),
             owner?.config?.webSocketClient ?: defaultWebSocketClient(),
             ownsClient = false,
@@ -204,6 +208,22 @@ open class DefaultConnection(
             }
             t
         }
+    }
+
+    /**
+     * The WebSocket URL to open a new transport on, now.
+     *
+     * The URL this connection was created with or, when the owner's
+     * [dev.kdriver.core.browser.Config.browserUrlResolver] is set, that URL moved onto the address the resolver returns
+     * at this moment, keeping its DevTools path. The default transport asks for it each time it connects; a transport
+     * returned by an override of [createTransport] should do the same to follow the resolver.
+     *
+     * @throws IllegalArgumentException if the resolver returns an address that is not a valid
+     *   [dev.kdriver.core.browser.Config.browserUrl]; whatever the resolver throws is thrown as is.
+     */
+    protected suspend fun resolveWebSocketUrl(): String {
+        val resolver = owner?.config?.browserUrlResolver ?: return websocketUrl
+        return DevToolsEndpoint.fromBrowserUrl(resolver()).moveWebSocketUrl(websocketUrl)
     }
 
     private fun startListening(t: WebSocketTransport) {

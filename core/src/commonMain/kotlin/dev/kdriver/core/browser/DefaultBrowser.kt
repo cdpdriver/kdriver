@@ -115,9 +115,16 @@ open class DefaultBrowser(
     override val stopped: Boolean
         get() = process?.isAlive()?.not() ?: true
 
-    /** Where the DevTools endpoints are reached: [Config.browserUrl], or else host and port. */
+    /** What [Config.browserUrlResolver] returned when [start] last asked it, if it is set. */
+    private var resolvedBrowserUrl: String? = null
+
+    /**
+     * Where the DevTools endpoints are reached: the address [Config.browserUrlResolver] returned at
+     * [start], or else [Config.browserUrl], or else host and port. Each connection asks the resolver
+     * again when it opens.
+     */
     private val endpoint: DevToolsEndpoint
-        get() = DevToolsEndpoint.from(config)
+        get() = resolvedBrowserUrl?.let(DevToolsEndpoint::fromBrowserUrl) ?: DevToolsEndpoint.from(config)
 
     companion object {
 
@@ -321,7 +328,8 @@ open class DefaultBrowser(
             return this
         }
 
-        val connectExisting = config.browserUrl != null || (config.host != null && config.port != null)
+        val connectExisting = config.browserUrl != null || config.browserUrlResolver != null ||
+            (config.host != null && config.port != null)
 
         if (!connectExisting) {
             config.host = "127.0.0.1"
@@ -366,7 +374,8 @@ open class DefaultBrowser(
         }
 
         logger.info("Browser process started with PID: ${process?.pid()}")
-        if (config.browserUrl == null && config.port == null) error("Port not set")
+        resolvedBrowserUrl = config.browserUrlResolver?.invoke()?.also(DevToolsEndpoint::validateBrowserUrl)
+        if (resolvedBrowserUrl == null && config.browserUrl == null && config.port == null) error("Port not set")
         http = HTTPApi(endpoint.httpBaseUrl, config.connectionHeaders)
 
         delay(config.browserConnectionTimeout)
@@ -384,7 +393,7 @@ open class DefaultBrowser(
             val stderr = process?.readStderrSnapshot()
             logger.error(
                 browserStartFailureMessage(
-                    endpoint = config.browserUrl ?: "${config.host}:${config.port}",
+                    endpoint = resolvedBrowserUrl ?: config.browserUrl ?: "${config.host}:${config.port}",
                     waitedMs = waitedMs,
                     fate = processFate(process?.pid(), process?.isAlive() ?: false, process?.exitCodeOrNull()),
                     lastConnectionError = lastConnectionError,
